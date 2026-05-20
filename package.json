@@ -1,0 +1,24 @@
+{
+  "name": "shai-hulud-checker",
+  "version": "0.1.0",
+  "description": "Scan yarn/npm/pnpm lockfiles for compromised packages from the Shai-Hulud npm supply-chain attack.",
+  "type": "module",
+  "main": "./lib.mjs",
+  "bin": {
+    "shai-hulud-check": "./cli.mjs"
+  },
+  "files": [
+    "lib.mjs",
+    "cli.mjs"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "vitest": "^2.1.8"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,37 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@antv/util':
+        specifier: ^3.4.0
+        version: 3.4.11
+
+packages:
+
+  '@antv/util@3.4.11':
+    resolution: { integrity: sha512-fake }
+
+  '@antv/util@3.0.5':
+    resolution: { integrity: sha512-fake }
+
+  'echarts-for-react@3.0.7':
+    resolution: { integrity: sha512-fake }
+
+  'timeago.js@4.1.2':
+    resolution: { integrity: sha512-fake }
+
+  'react@18.2.0(typescript@5.0.0)':
+    resolution: { integrity: sha512-fake }
+
+  '@some-org/safe-pkg@1.0.5':
+    resolution: { integrity: sha512-fake }
+
+snapshots:
+
+  '@antv/util@3.4.11': {}
