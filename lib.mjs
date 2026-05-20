@@ -476,7 +476,7 @@ function firstSep(s) {
 // ---------- lockfile dispatch + discovery ----------
 
 const LOCK_NAMES = new Set(['yarn.lock', 'package-lock.json', 'pnpm-lock.yaml']);
-const SKIP_DIRS = new Set(['node_modules', '.git', '.yarn', '.pnpm-store']);
+const SKIP_DIRS = new Set(['node_modules', '.git', '.yarn', '.pnpm-store', 'fixtures']);
 
 export function parseLockfile(path) {
   const text = readFileSync(path, 'utf8');
