@@ -7,17 +7,28 @@ import {
   COMPROMISED,
   COMPROMISED_MAP,
   extractNameFromSpec,
+  latestDate,
+  listAvailableDates,
+  listPathForDate,
+  loadCompromisedList,
+  parseCompromisedCsv,
+  parseCsvRows,
   parseNpmLock,
   parsePnpmKey,
   parsePnpmLock,
   parseYarnLock,
   scan,
   splitSpecs,
+  toCompromisedMap,
 } from '../lib.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixture = (p) => join(here, 'fixtures', p);
 const readFixture = (p) => readFileSync(fixture(p), 'utf8');
+
+// A small, wave-independent list used by the scan() integration tests so they
+// don't break when the bundled dated CSVs change or a new wave is added.
+const testMap = toCompromisedMap(parseCompromisedCsv(readFixture('list.csv')));
 
 // Helpers that turn entries[] into a sorted, comparable shape.
 const sortByName = (a, b) =>
@@ -25,19 +36,89 @@ const sortByName = (a, b) =>
 const normalize = (entries) =>
   [...entries].sort(sortByName).map(({ name, version }) => ({ name, version }));
 
-describe('compromised list', () => {
-  it('contains the expected number of packages', () => {
-    expect(COMPROMISED.length).toBe(317);
-    expect(COMPROMISED_MAP.size).toBe(317);
+describe('parseCsvRows', () => {
+  it('splits simple rows on commas', () => {
+    expect(parseCsvRows('a,b\nc,d\n')).toEqual([
+      ['a', 'b'],
+      ['c', 'd'],
+    ]);
   });
 
-  it('exposes the version sets via the map', () => {
-    expect(COMPROMISED_MAP.get('@antv/util')).toEqual(
-      new Set(['3.4.11', '3.5.11'])
+  it('keeps commas inside double-quoted fields', () => {
+    expect(parseCsvRows('pkg,"1.0.1, 1.0.2, 1.0.3"\n')).toEqual([
+      ['pkg', '1.0.1, 1.0.2, 1.0.3'],
+    ]);
+  });
+
+  it('unescapes doubled quotes and tolerates a missing trailing newline', () => {
+    expect(parseCsvRows('"a""b",c')).toEqual([['a"b', 'c']]);
+  });
+});
+
+describe('parseCompromisedCsv', () => {
+  it('skips the header and blank lines, expanding version lists', () => {
+    const list = parseCompromisedCsv(
+      'Package,Malicious Versions\n' +
+        'single-pkg,2.3.4\n' +
+        '\n' +
+        '@scope/name,"1.0.1, 1.0.2"\n'
     );
-    expect(COMPROMISED_MAP.get('timeago.js')).toEqual(
-      new Set(['4.1.2', '4.2.2'])
+    expect(list).toEqual([
+      ['single-pkg', ['2.3.4']],
+      ['@scope/name', ['1.0.1', '1.0.2']],
+    ]);
+  });
+
+  it('loads the shared test fixture into [name, versions] pairs', () => {
+    const list = loadCompromisedList(fixture('list.csv'));
+    expect(list).toContainEqual(['@antv/util', ['3.4.11', '3.5.11']]);
+    expect(list).toContainEqual([
+      'echarts-for-react',
+      ['3.0.7', '3.1.7', '3.2.7'],
+    ]);
+  });
+});
+
+describe('dated attack-wave lists', () => {
+  it('discovers the bundled dated CSVs, sorted chronologically', () => {
+    const dates = listAvailableDates();
+    expect(dates).toContain('2026-05-19');
+    expect(dates).toContain('2026-08-04');
+    expect([...dates]).toEqual([...dates].sort());
+    for (const d of dates) expect(d).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('reports the most recent wave as the latest date', () => {
+    const dates = listAvailableDates();
+    expect(latestDate()).toBe(dates[dates.length - 1]);
+  });
+
+  it('loads the 2026-05-19 wave (the original @antv list)', () => {
+    const map = toCompromisedMap(
+      loadCompromisedList(listPathForDate('2026-05-19'))
     );
+    expect(map.get('@antv/util')).toEqual(new Set(['3.4.11', '3.5.11']));
+    expect(map.get('timeago.js')).toEqual(new Set(['4.1.2', '4.2.2']));
+    expect(map.has('keyv')).toBe(false);
+  });
+
+  it('loads the 2026-08-04 wave (the keyv list)', () => {
+    const map = toCompromisedMap(
+      loadCompromisedList(listPathForDate('2026-08-04'))
+    );
+    expect(map.get('keyv')).toEqual(new Set(['6.0.0']));
+    expect(map.get('@arv-bedrock/auth')).toEqual(new Set(['1.1.7', '1.1.8']));
+    expect(map.has('@antv/util')).toBe(false);
+  });
+});
+
+describe('bundled default list', () => {
+  it('defaults to the most recent wave', () => {
+    const latest = toCompromisedMap(
+      loadCompromisedList(listPathForDate(latestDate()))
+    );
+    expect(COMPROMISED.length).toBe(latest.size);
+    expect(COMPROMISED_MAP.size).toBe(COMPROMISED.length);
     expect(COMPROMISED_MAP.has('react')).toBe(false);
   });
 });
@@ -254,9 +335,10 @@ describe('parsePnpmLock (v9 quoted-key)', () => {
 
 describe('scan() integration', () => {
   it('classifies hits and presence for the yarn classic fixture', () => {
-    const { hits, presence, scanned } = scan([
-      fixture('yarn-classic/yarn.lock'),
-    ]);
+    const { hits, presence, scanned } = scan(
+      [fixture('yarn-classic/yarn.lock')],
+      { compromisedMap: testMap }
+    );
     expect(scanned).toHaveLength(1);
 
     const hitKeys = hits.map((h) => `${h.name}@${h.version}`).sort();
@@ -271,7 +353,9 @@ describe('scan() integration', () => {
   });
 
   it('classifies hits and presence for the pnpm v6 fixture', () => {
-    const { hits, presence } = scan([fixture('pnpm-v6/pnpm-lock.yaml')]);
+    const { hits, presence } = scan([fixture('pnpm-v6/pnpm-lock.yaml')], {
+      compromisedMap: testMap,
+    });
 
     const hitKeys = hits.map((h) => `${h.name}@${h.version}`).sort();
     expect(hitKeys).toEqual([
@@ -285,35 +369,42 @@ describe('scan() integration', () => {
   });
 
   it('returns empty results for a clean lockfile', () => {
-    const { hits, presence, scanned } = scan([
-      fixture('clean-yarn/yarn.lock'),
-    ]);
+    const { hits, presence, scanned } = scan(
+      [fixture('clean-yarn/yarn.lock')],
+      { compromisedMap: testMap }
+    );
     expect(hits).toEqual([]);
     expect(presence).toEqual([]);
     expect(scanned).toHaveLength(1);
   });
 
   it('reports compromisedVersions alongside each match', () => {
-    const { hits } = scan([fixture('yarn-classic/yarn.lock')]);
+    const { hits } = scan([fixture('yarn-classic/yarn.lock')], {
+      compromisedMap: testMap,
+    });
     const util = hits.find((h) => h.name === '@antv/util');
     expect(util.compromisedVersions).toEqual(['3.4.11', '3.5.11']);
   });
 
   it('silently skips lockfiles that do not exist', () => {
-    const { hits, presence, scanned } = scan([
-      fixture('does-not-exist/yarn.lock'),
-    ]);
+    const { hits, presence, scanned } = scan(
+      [fixture('does-not-exist/yarn.lock')],
+      { compromisedMap: testMap }
+    );
     expect(hits).toEqual([]);
     expect(presence).toEqual([]);
     expect(scanned).toEqual([]);
   });
 
   it('scans multiple lockfiles in one call', () => {
-    const { hits, scanned } = scan([
-      fixture('yarn-classic/yarn.lock'),
-      fixture('npm-v3/package-lock.json'),
-      fixture('pnpm-v9/pnpm-lock.yaml'),
-    ]);
+    const { hits, scanned } = scan(
+      [
+        fixture('yarn-classic/yarn.lock'),
+        fixture('npm-v3/package-lock.json'),
+        fixture('pnpm-v9/pnpm-lock.yaml'),
+      ],
+      { compromisedMap: testMap }
+    );
     expect(scanned).toHaveLength(3);
     // Each fixture contributes the @antv/util@3.4.11, echarts-for-react@3.0.7,
     // and timeago.js@4.1.2 hits — but they're per-lockfile records, not deduped
