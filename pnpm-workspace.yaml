@@ -1,0 +1,11 @@
+allowBuilds:
+  esbuild: set this to true or false
+minimumReleaseAgeExclude:
+  - esbuild@0.24.3
+  - vite@6.4.2
+  - vitest@3.2.6
+  - vite@6.4.3
+overrides:
+  esbuild@<=0.24.2: ^0.24.3
+  vite@<=6.4.1: ^6.4.2
+  vite@<=6.4.2: ^6.4.3
